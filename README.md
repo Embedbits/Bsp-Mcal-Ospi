@@ -16,7 +16,10 @@ This README is the landing page and the **specification of the interface** (mast
 own README with everything that is specific to the family: the instances of the device, their settings and the status of
 the implementation.
 
-> **Status: design.** No implementation exists yet, the interface below is a proposal. Stories and branches follow.
+> **Status: implemented for STM32H5** (branch `Dev/STM32H5`, version 1.0.0): the indirect, the automatic polling and the
+> memory-mapped mode, SDR and DTR, the data strobe, HyperBus and the tuning with the Dlyb module. Unit tests run on the 12 STM32H5
+> device lines, the integration tests are compiled but not run on hardware. The other families are planned; the interface below
+> stays the specification, the section "STM32H5 implementation" lists the details and the deviations.
 
 ---
 
@@ -107,7 +110,7 @@ master.
 
 | Family | Branch | Interface | Status |
 |---|---|---|---|
-| STM32H5 | `Dev/STM32H5` | `OCTOSPI1` on STM32H523, H533, H562, H563, H573; `OCTOSPI1`, `OCTOSPI2` and the I/O manager `OCTOSPIM` on STM32H5E / H5F; indirect, polling and memory-mapped mode with the read and the write, single / dual / quad / octal lines, SDR and DTR, data strobe, HyperBus, Xccela and XSPI memories, dual-quad configuration; not on STM32H503 / H543 / H553 | planned (first) |
+| STM32H5 | `Dev/STM32H5` | `OCTOSPI1` on STM32H523, H533, H543, H553, H562, H563, H573; `OCTOSPI1`, `OCTOSPI2` and the I/O manager `OCTOSPIM` on STM32H5E / H5F; indirect, polling and memory-mapped mode with the read and the write, single / dual / quad / octal lines, SDR and DTR, data strobe, HyperBus, Xccela and XSPI memories, dual-quad configuration; not on STM32H503 | implemented, unit tests on 12 lines, integration tests not run on hardware |
 | STM32U5 | `Dev/STM32U5` | `OCTOSPI1`, `OCTOSPI2` and the I/O manager (the hexadeca-SPI `HSPI1` of some lines is not covered) | planned |
 | STM32H7 | `Dev/STM32H7` | `OCTOSPI1`, `OCTOSPI2` and the I/O manager on the lines that have them (the other lines have the QUADSPI - Qspi module) | planned |
 | STM32L4 | `Dev/STM32L4` | `OCTOSPI1`, `OCTOSPI2` on the L4+ lines that have them (the other lines have the QUADSPI - Qspi module) | planned |
@@ -303,6 +306,68 @@ The module follows the common rules of the MCAL layer, so that it behaves like t
 - **Unsupported functions stay.** A function without a meaning in a family keeps its signature, suppresses the unused
   parameters and returns `OSPI_REQUEST_ERROR`.
 - **Documentation.** Every function and type has a Doxygen description, the main header has the `\defgroup`.
+
+---
+
+## STM32H5 implementation
+
+Instances and pins. `OCTOSPI1` exists on every STM32H5 line except STM32H503 (the module returns `OSPI_REQUEST_ERROR` there); the
+STM32H5E4, H5E5, H5F4 and H5F5 have `OCTOSPI2` and the I/O manager `OCTOSPIM` as well. The pin lists (`Ospi_Pins.h`) are generated from the
+STM32CubeMX database: on STM32H523, H533, H543, H553, H562, H563 and H573 the pins belong to the instance (`OSPI_CLK_PIN_OSPI1_PB2`), on
+the STM32H5E / H5F lines they belong to a port of the I/O manager (`OSPI_CLK_PIN_PORT1_P<port><pin>`) and the instance that drives the port follows
+from the I/O manager mode (`Ospi_InitIoManager`: direct, swapped, multiplexed to port 1 or 2). The kernel clock source is HCLK, PLL1Q, PLL2R or
+PER (`OSPI_CLK_SRC_OSPIx_*`); the memory clock is the kernel clock divided by 1 .. 256, never above the required frequency.
+
+Requests. A command is checked before the first register write: lines against the data pins of the instance (one line needs the pins of the
+dual interface), sizes, dummy cycles (at least one for a dual, quad or octal read), the address and the length inside the memory, the
+even address and length of the dual-quad configuration, the double transfer rate, the data strobe (needs its pin) and the HyperBus frame (address phase
+of eight lines, 32 bits, DTR, data phase of eight lines, DTR, data strobe, no dummy cycles, even address and length). The data movement of
+`Ospi_Set_Read` / `Ospi_Set_Write` runs in `Ospi_Task` (POLL), in the interrupt (ISR) or in a GPDMA channel (DMA, 32-bit words for an aligned buffer and
+length, bytes otherwise); the DMA splits a data phase longer than 65532 bytes into commands that continue at the next address (a command without
+an address phase cannot be split and is refused). The callbacks are the transfer complete, the poll (match / timeout) and the error callback.
+
+Deviations from the specification above:
+
+- `Ospi_InitNclkGpio` (the inverted clock pin of the 1.8 V HyperBus), `Ospi_Set_MemoryConfig` / `Ospi_Get_MemoryConfig` and the type
+  `ospi_IoManagerConfig_t` of `Ospi_InitIoManager` are added; the chip select output (`ospi_ChipSelect_t`) exists on the lines with a second chip select.
+- There is no half transfer callback: the interface moves the data of a command in one piece.
+- `TimeoutCycles` of the polling counts the calls of `Ospi_Task` (the interface has no timeout of the polling); `AutoStop` is
+  `ospi_PollStop_t` and the default (zero) stops the polling at the first match.
+- `SendInstrOnce` is refused: the reference manuals of the STM32H5 do not describe the bit.
+- `OSPI_MEMORY_APMEMORY` uses the standard mode of the hardware, `OSPI_MEMORY_HYPERBUS_RAM` selects the HyperBus register space (`MTYP` = 5).
+- STM32H543 and STM32H553 have `OCTOSPI1` (RM0481 chapter 25), the proposal above lists them without it.
+- The memory-mapped window of `OCTOSPI1` is at 0x90000000, of `OCTOSPI2` at 0x70000000, 256 MiB at most; `Ospi_Set_MemoryMappedStop` expects that
+  the application has read back its last write.
+- The tuning (`Ospi_Set_Tuning`) calibrates the delay block (Dlyb) for the kernel clock, tries the phases with the test of the application
+  (`ospi_TuningConfig_t`) and keeps the delay block in the sampling path; a change of the memory clock drops it, an empty window returns an error.
+
+Not part of the first version: the wrapped read (`WPCCR` registers), the address offset, the prefetch switch, the extended memory, the fairness counter
+(`MAXTRAN`) of the multiplexed I/O manager mode (the refresh counter `RefreshCycles` is available for it), the bus error interrupt and the secure
+aliases. The data cache is not touched: the data cache of the STM32H5 caches the external memory window only, so the application invalidates it
+(Cache module) after an indirect write to the memory it reads in the memory-mapped mode.
+
+Errata (checked in ES0621 Rev 2 for STM32H523 / H533 and ES0565 Rev 7 for STM32H562 / H563 / H573, section numbers ES0621 / ES0565; the STM32H503 has no
+OCTOSPI, no errata sheet was available for the STM32H543, H553 and the H5E / H5F lines, the same handling is applied on every line). Applied in the module:
+"memory-mapped write error response when DQS output is disabled" (2.4.1 / 2.5.1, bug AB#2094: DQSE is always set in the write frame of the
+memory-mapped mode); "TCF set twice on an abort" (2.4.2 / 2.5.2, bug AB#2095: the flags are cleared after an abort and before every request);
+"deadlock in clock mode 3 when prefetching the 64 upper memory bytes" (2.4.3 / 2.5.3, bug AB#2096: the memory-mapped mode is refused in clock mode 3);
+"deadlock or write-data corruption after spurious write to a misaligned address in OCTOSPI_AR" (2.4.5 / 2.5.5, bug AB#2098: an indirect octal DTR write
+with the data strobe at an odd address is refused, the dual-quad configuration refuses every odd address); "indirect write mode limited to 256 Mbytes"
+(2.4.7 / 2.5.7, bug AB#2099: an indirect write beyond the first 256 Mbytes is refused); "ABORT does not generate an AHB error for undefined-length
+incremental bursts" (2.4.9 / 2.5.9, bug AB#2101: a barrier ends the accesses of the CPU before the abort of the memory-mapped mode, the accesses of other
+bus masters are finished by the application); "transactions limited to 8 Mbytes in OctaRAM" (2.4.11 / 2.5.11, bug AB#2103: a Macronix RAM above 8 Mbytes is
+refused); "automatic status-polling and multiplexed modes, OCTOSPI_DLR cleared" (2.4.13 / 2.5.13, bug AB#2104: a one-byte status is polled with
+DLR = 1 and the second byte masked when the I/O manager multiplexes the instances); "Octo-SPI memory data failure when using HCLK as kernel clock"
+(2.2.12 / 2.2.26, bug AB#2105: the HCLK kernel clock is refused when the AHB divider is not 1). Avoided by design, with a unit test: the memory wrap
+instruction without DQS (2.4.4 / 2.5.4, bug AB#2097) and the read data corruption after a wrap transaction (2.4.10 / 2.5.10, bug AB#2102) because the wrap
+registers are never written, the MSEL bit (2.4.8 / 2.5.8, bug AB#2100) because the module never sets bit 7 or bit 30 of OCTOSPI_CR. Not applicable, no
+bug: "deadlock on consecutive out-of-range memory-mapped write operations" (2.4.6 / 2.5.6) depends on the sequence of the writes of the bus masters to
+the window, the application must not write consecutively across the end of the memory; "variable latency is not supported when a refresh collision
+occurs during a write access to some OctaRAM memories" (2.4.12 / 2.5.12) is solved in the external memory (the application selects the fixed latency in
+the configuration register of the memory with `Ospi_Set_Command`), the controller has no setting for it.
+
+`Ospi_InitIoManager` enables the clock of the I/O manager itself (`RCC_PERIPH_OCTOSPIM` of the Rcc, `RCC_AHB4ENR.OCTOSPIMEN`) before it writes the
+register and leaves it enabled; the DMA request of `OCTOSPI2` is `GPDMA_REQ_OCTOSPI2` of the Gpdma.
 
 ---
 
