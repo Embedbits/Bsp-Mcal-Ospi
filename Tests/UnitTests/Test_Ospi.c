@@ -353,7 +353,7 @@ void setUp( void )
     utOspi_RccInactiveCnt  = 0u;
     utOspi_GpioCnt         = 0u;
     utOspi_GpioState       = GPIO_REQUEST_OK;
-    utOspi_Isr             = NULL;
+    utOspi_Isr             = OSPI_NULL_PTR;
     utOspi_NvicActiveCnt   = 0u;
     utOspi_NvicPrio        = 0u;
     utOspi_NvicPrioState   = NVIC_REQUEST_OK;
@@ -1282,7 +1282,7 @@ void Ut_Ospi_Init_IsrAndDmaMode_RegistersInterruptHandler( void )
     TEST_ASSERT_EQUAL( OSPI_REQUEST_OK, Ospi_Deinit( OSPI_PERIPH_1 ) );
 
     config.XferMode = OSPI_XFER_MODE_DMA;
-    utOspi_Isr      = NULL;
+    utOspi_Isr      = OSPI_NULL_PTR;
     TEST_ASSERT_EQUAL( OSPI_REQUEST_OK, Ospi_Init( &config ) );
     TEST_ASSERT_NOT_NULL( (void *)utOspi_Isr );
     TEST_ASSERT_EQUAL_UINT32( 1u + 1u, utOspi_NvicActiveCnt );
@@ -3932,7 +3932,7 @@ void Ut_Ospi_Set_Tuning_PassingWindow_KeepsDelayBlockInPath( void )
     TEST_ASSERT_EQUAL( OSPI_REQUEST_OK, Ospi_Set_Tuning( OSPI_PERIPH_1 ) );
     TEST_ASSERT_EQUAL_UINT32( 1u, utOspi_DlybInitCnt );
     TEST_ASSERT_EQUAL( DLYB_PERIPH_OCTOSPI1, utOspi_DlybConfig.PeriphId );
-    TEST_ASSERT_EQUAL_UINT32( UT_OSPI_KERNEL_CLK_HZ, utOspi_DlybConfig.InputClock_Hz );
+    TEST_ASSERT_EQUAL_UINT32( UT_OSPI_KERNEL_CLK_HZ, utOspi_DlybConfig.InputClockHz );
     TEST_ASSERT_EQUAL_UINT8( UT_OSPI_PHASE_FIRST, utOspi_DlybConfig.StartPhase );
     TEST_ASSERT_EQUAL_UINT32( 1u, utOspi_DlybTuneCnt );
     TEST_ASSERT_EQUAL_UINT8( UT_OSPI_PHASE_FIRST, utOspi_DlybTuning.FirstPhase );

@@ -159,10 +159,10 @@
 #define OSPI_DMA_TRANSFERS_CNT              ( 1u )
 
 /** GPDMA errors reported by the module */
-#define OSPI_DMA_ERROR_MASK                 ( GPDMA_ERROR_TRANSFER      | \
-                                              GPDMA_ERROR_CONFIG_ERROR  | \
-                                              GPDMA_ERROR_CONFIG_UPDATE | \
-                                              GPDMA_ERROR_TRIG_OVERRUN    )
+#define OSPI_DMA_ERROR_MASK                 ( (gpdma_ErrorMaskId_t)( (uint32_t)GPDMA_ERROR_TRANSFER      | \
+                                                                     (uint32_t)GPDMA_ERROR_CONFIG_ERROR  | \
+                                                                     (uint32_t)GPDMA_ERROR_CONFIG_UPDATE | \
+                                                                     (uint32_t)GPDMA_ERROR_TRIG_OVERRUN    ) )
 
 /* =========================== LOCAL VARIABLES ============================== */
 
@@ -287,7 +287,7 @@ static const nvic_IsrCallback_t ospi_IsrHandler[ OSPI_PERIPH_CNT ] =
 };
 
 /** \brief DMA transfer complete handler of every available OCTOSPI instance */
-static gpdma_IsrCallback * const ospi_DmaDoneIsr[ OSPI_PERIPH_CNT ] =
+static gpdma_IsrCallback_t * const ospi_DmaDoneIsr[ OSPI_PERIPH_CNT ] =
 {
 #if defined(OCTOSPI1)
     OspiPriv_DmaDoneIsrOfPeriph1, /**< OSPI_PERIPH_1 DMA transfer complete handler */
@@ -298,7 +298,7 @@ static gpdma_IsrCallback * const ospi_DmaDoneIsr[ OSPI_PERIPH_CNT ] =
 };
 
 /** \brief DMA error handler of every available OCTOSPI instance */
-static gpdma_IsrErrCallback * const ospi_DmaErrorIsr[ OSPI_PERIPH_CNT ] =
+static gpdma_IsrErrCallback_t * const ospi_DmaErrorIsr[ OSPI_PERIPH_CNT ] =
 {
 #if defined(OCTOSPI1)
     OspiPriv_DmaErrorIsrOfPeriph1, /**< OSPI_PERIPH_1 DMA error handler */
@@ -3168,7 +3168,7 @@ static ospi_RequestState_t OspiPriv_RunTuning( ospi_PeriphId_t periphId, ospi_In
     if( DLYB_REQUEST_OK == dlybState )
     {
         dlybConfig.PeriphId      = dlybId;
-        dlybConfig.InputClock_Hz = instance->KernelClk;
+        dlybConfig.InputClockHz  = instance->KernelClk;
         dlybConfig.StartPhase    = instance->Config.Tuning.FirstPhase;
         dlybState                = Dlyb_Init( &dlybConfig );
     }
